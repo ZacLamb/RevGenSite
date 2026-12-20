@@ -94,15 +94,21 @@ async function pickTopic() {
   const focus = industries.slice().sort((a, b) => count[a.slug] - count[b.slug]).slice(0, 3);
   // Positioning: New England's AI consultancy for growing local businesses of every kind, not only the trades.
   const KINDS = ['home services and trades', 'medical, dental and wellness practices', 'restaurants and cafes', 'salons, spas and studios', 'retail and specialty shops', 'law, accounting, insurance and real estate offices', 'fitness studios and gyms', 'auto repair shops'];
-  const kind = KINDS[Math.floor(Date.now() / 864e5) % KINDS.length];
-  const text = await claude(system(), `Suggest 8 new article topics that owners of small and growing local businesses actually search for, that this blog has NOT covered yet. Existing titles and keywords: ${all.map((p) => `${p.title} (${p.keyword || ''})`).join('; ')}.
-We are an AI consultancy for local businesses across New England (Massachusetts, New Hampshire, Rhode Island, Connecticut, Maine, Vermont). At least 5 of the 8 topics must be about using AI or automation practically in a small business (answering calls, follow-up, scheduling, reviews, quotes, paperwork, staff using ChatGPT or Claude, AI costs, AI risks and privacy). Today, favor ${kind}; the trades that have the fewest articles so far are ${focus.map((i) => i.name).join(', ')}. A New England angle (state rules, seasons, local search) is welcome when it is real, never forced. Each topic must be genuinely useful even to someone who never hires us, and must connect naturally to one of our services: ${services.map((s) => s.slug).join(', ')}. Use an empty industries list when no trade page fits.
-Answer with only a JSON array, no prose: [{"topic": "...", "keyword": "...", "industries": ["<industry slug>"], "service": "<service slug>"}]`, { maxTokens: 3000, search: false });
-  const ideas = firstJsonArray(text);
   const seen = all.map((p) => `${p.title} ${p.keyword || ''} ${p.slug}`);
-  const fresh = ideas.filter((x) => x && x.topic && !seen.some((s) => overlap(`${x.topic} ${x.keyword}`, s) >= 0.7));
-  if (!fresh.length) throw new Error('No new topic found that the blog has not already covered');
-  return fresh[0];
+  const day = Math.floor(Date.now() / 864e5);
+  // Try several angles before giving up. On a thin day a single batch can all overlap existing
+  // posts; rotating the business kind and asking for more ideas keeps the run from failing, while
+  // the 0.7 overlap filter still prevents near-duplicate articles.
+  for (let attempt = 0; attempt < KINDS.length; attempt++) {
+    const kind = KINDS[(day + attempt) % KINDS.length];
+    const text = await claude(system(), `Suggest 12 new article topics that owners of small and growing local businesses actually search for, that this blog has NOT covered yet. Existing titles and keywords: ${all.map((p) => `${p.title} (${p.keyword || ''})`).join('; ')}.
+We are an AI consultancy for local businesses across New England (Massachusetts, New Hampshire, Rhode Island, Connecticut, Maine, Vermont). At least 7 of the 12 topics must be about using AI or automation practically in a small business (answering calls, follow-up, scheduling, reviews, quotes, paperwork, staff using ChatGPT or Claude, AI costs, AI risks and privacy). Today, favor ${kind}; the trades that have the fewest articles so far are ${focus.map((i) => i.name).join(', ')}. A New England angle (state rules, seasons, local search) is welcome when it is real, never forced. Each topic must be genuinely useful even to someone who never hires us, and must connect naturally to one of our services: ${services.map((s) => s.slug).join(', ')}. Use an empty industries list when no trade page fits.
+Answer with only a JSON array, no prose: [{"topic": "...", "keyword": "...", "industries": ["<industry slug>"], "service": "<service slug>"}]`, { maxTokens: 3000, search: false });
+    const fresh = firstJsonArray(text).filter((x) => x && x.topic && !seen.some((s) => overlap(`${x.topic} ${x.keyword}`, s) >= 0.7));
+    if (fresh.length) return fresh[0];
+    console.log(`auto-article: no fresh topic from "${kind}" (attempt ${attempt + 1}/${KINDS.length}), trying another angle`);
+  }
+  throw new Error('No new topic found that the blog has not already covered');
 }
 
 async function main() {
